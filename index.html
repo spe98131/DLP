@@ -33,5 +33,96 @@ function certForm(id){$('box').innerHTML=`<h2>Add certificate</h2><form onsubmit
 async function plan(type,id,v){let table=type==='Service'?'services':'certificates';await sb.from(table).update({planned:v}).eq('id',id);await refresh()}async function savePreference(){let v=$('popups').value==='true';await sb.from('profiles').update({popup_reminders:v}).eq('id',user.id);profile.popup_reminders=v;toast('Preference saved')}
 function showReminders(){let due=tasks(data.projects).filter(t=>!t.planned&&days(t.snooze_until||t.due)>=0&&days(t.snooze_until||t.due)<=14);if(!due.length)return;$('reminderRows').innerHTML=due.map(t=>`<div class="bmu"><b>${esc(t.name)}</b><div class="muted">${esc(t.project)} · ${esc(t.bmu)} · ${t.due}</div><br><div class="actions"><button onclick="snooze('${t.type}','${t.id}',1)">Snooze 1 day</button><button onclick="snooze('${t.type}','${t.id}',3)">Snooze 3 days</button><button class="ok" onclick="plan('${t.type}','${t.id}',true);closeReminder()">Planned</button></div></div>`).join('');$('reminder').classList.remove('hidden')}async function snooze(type,id,n){let d=new Date();d.setDate(d.getDate()+n);await sb.from(type==='Service'?'services':'certificates').update({snooze_until:d.toISOString().slice(0,10)}).eq('id',id);closeReminder();await refresh()}function closeReminder(){$('reminder').classList.add('hidden')}
 function closeModal(){$('modal').classList.add('hidden')}function exportExcel(){let wb=XLSX.utils.book_new(),sheets={Projects:data.projects.map(p=>({...p,owner_name:ownerName(p.owner_id),dlp_expiry:addM(p.dlp_start,p.dlp_months)})),BMUs:data.bmus,Certificates:data.certificates,Services:data.services};Object.entries(sheets).forEach(([n,d])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(d),n));XLSX.writeFile(wb,'DLP_Shared_Data.xlsx')}
-async function importExcel(e){if(profile.role!=='admin')return alert('Only Admin can import.');let f=e.target.files[0];if(!f)return;try{let wb=XLSX.read(await f.arrayBuffer()),read=n=>XLSX.utils.sheet_to_json(wb.Sheets[n]||{});for(let [n,t] of [['Projects','projects'],['BMUs','bmus'],['Certificates','certificates'],['Services','services']]){let rows=read(n);if(rows.length){let {error}=await sb.from(t).upsert(rows);if(error)throw error}}await refresh();alert('Import complete')}catch(x){alert('Import failed: '+x.message)}e.target.value=''}init();
+async function importExcel(e) {
+    if (profile.role !== 'admin') {
+        alert('Only Admin can import.');
+        return;
+    }
+
+    let f = e.target.files[0];
+    if (!f) return;
+
+    try {
+        let wb = XLSX.read(await f.arrayBuffer());
+
+        let read = n =>
+            XLSX.utils.sheet_to_json(wb.Sheets[n] || {});
+
+        let projects = read('Projects');
+        let bmus = read('BMUs');
+        let certificates = read('Certificates');
+        let services = read('Services');
+
+        // Remove display/calculated Excel fields that do not
+        // physically exist in the Supabase projects table.
+        projects = projects.map(r => ({
+            id: r.id,
+            name: r.name,
+            owner_id: r.owner_id,
+            dlp_start: r.dlp_start,
+            dlp_months: Number(r.dlp_months),
+            service_frequency: r.service_frequency,
+            created_by: r.created_by || user.id,
+            created_at: r.created_at
+        }));
+
+        // Remove empty optional values.
+        projects = projects.map(r =>
+            Object.fromEntries(
+                Object.entries(r).filter(
+                    ([key, value]) =>
+                        value !== undefined &&
+                        value !== null &&
+                        value !== ''
+                )
+            )
+        );
+
+        if (projects.length) {
+            let { error } = await sb
+                .from('projects')
+                .upsert(projects);
+
+            if (error) throw error;
+        }
+
+        if (bmus.length) {
+            let { error } = await sb
+                .from('bmus')
+                .upsert(bmus);
+
+            if (error) throw error;
+        }
+
+        if (certificates.length) {
+            let { error } = await sb
+                .from('certificates')
+                .upsert(certificates);
+
+            if (error) throw error;
+        }
+
+        if (services.length) {
+            let { error } = await sb
+                .from('services')
+                .upsert(services);
+
+            if (error) throw error;
+        }
+
+        await refresh();
+
+        alert('Import completed successfully.');
+
+    } catch (x) {
+        console.error('Excel import error:', x);
+
+        alert(
+            'Import failed: ' +
+            (x.message || 'Unknown error')
+        );
+    }
+
+    e.target.value = '';
+}
 </script></body></html>
