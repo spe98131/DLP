@@ -517,7 +517,7 @@ Use your registered email address and password.
 
 <option value="service-overdue">Overdue services</option>
 
-<option value="certificate-expiring">Certificates expiring within 30 days</option>
+<option value="certificate-alerts">Certificate alerts (expiring or expired)</option>
 
 </select>
 
@@ -588,7 +588,7 @@ Disabled
 
 <div class="stat">
 <b id="nCert">0</b>
-<span>Expiring Certificates</span>
+<span>Certificate Alerts</span>
 </div>
 
 <div class="stat">
@@ -942,6 +942,7 @@ function serviceStatus(t) {
 }
 
 function certificateStatus(t) {
+    if (t.planned) return 'planned';
     return daysTo(t.due) < 0 ? 'expired' : 'valid';
 }
 
@@ -974,10 +975,10 @@ function isDashboardTask(t) {
             || (status === 'upcoming' && remaining >= 0 && remaining <= 21);
     }
 
-    // Certificates appear only while still valid and expiring in 30 days.
-    return certificateStatus(t) === 'valid'
-        && remaining >= 0
-        && remaining <= 30;
+    // Unplanned certificates appear when expiring within 30 days or already expired.
+    const status = certificateStatus(t);
+    return status === 'expired'
+        || (status === 'valid' && remaining >= 0 && remaining <= 30);
 }
 
 /* =========================================================
@@ -1792,7 +1793,7 @@ function render() {
         if (filter === 'service-overdue') {
             return t.type === 'Service' && serviceStatus(t) === 'overdue';
         }
-        if (filter === 'certificate-expiring') {
+        if (filter === 'certificate-alerts') {
             return t.type === 'Certificate';
         }
         return true;
@@ -1806,10 +1807,7 @@ function render() {
         && daysTo(t.due) <= 21
     ).length;
     $('nCert').textContent = allTaskList.filter(t =>
-        t.type === 'Certificate'
-        && certificateStatus(t) === 'valid'
-        && daysTo(t.due) >= 0
-        && daysTo(t.due) <= 30
+        t.type === 'Certificate' && isDashboardTask(t)
     ).length;
     $('nLate').textContent = allTaskList.filter(t =>
         t.type === 'Service' && serviceStatus(t) === 'overdue'
@@ -1848,7 +1846,9 @@ function render() {
                 ${t.type === 'Service' ? `
                     <button onclick="setServicePlanned('${t.id}', true)">Plan</button>
                     <button class="ok" onclick="setServiceDone('${t.id}', true)">Done</button>
-                ` : ''}
+                ` : `
+                    <button onclick="setCertificatePlanned('${t.id}', true)">Plan</button>
+                `}
             </td>
         </tr>
     `).join('') : `
@@ -2364,6 +2364,9 @@ function renderDetail() {
                 <td>${c.expiry_date}</td>
                 <td>${tag({...c, due: c.expiry_date, type: 'Certificate'})}</td>
                 <td>
+                    <button onclick="setCertificatePlanned('${c.id}', ${!c.planned})">
+                        ${c.planned ? 'Unplan' : 'Plan'}
+                    </button>
                     <button class="danger" onclick="deleteCertificate('${c.id}')">Delete</button>
                 </td>
             </tr>
@@ -2956,6 +2959,20 @@ async function updateCertificateDate(
 }
 
 
+async function setCertificatePlanned(id, value) {
+    const {error} = await sb.from('certificates')
+        .update({planned: value, snooze_until: null})
+        .eq('id', id);
+
+    if (error) {
+        alert(error.message);
+        return;
+    }
+
+    await refresh();
+}
+
+
 async function deleteCertificate(
     id
 ) {
@@ -3087,7 +3104,9 @@ function showReminders() {
                 ${t.type === 'Service' ? `
                     <button onclick="setServicePlanned('${t.id}', true); closeReminder();">Plan</button>
                     <button class="ok" onclick="setServiceDone('${t.id}', true); closeReminder();">Done</button>
-                ` : ''}
+                ` : `
+                    <button onclick="setCertificatePlanned('${t.id}', true); closeReminder();">Plan</button>
+                `}
             </div>
         </div>
     `).join('');
