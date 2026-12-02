@@ -233,8 +233,8 @@ th {
 }
 
 .done {
-    background:#e0f2fe;
-    color:#075985;
+    background:#e2e8f0;
+    color:#334155;
 }
 
 /* IMPORTANT */
@@ -942,6 +942,7 @@ function taskStatus(t) {
     if (t.done)
         return 'done';
 
+
     if (t.planned)
         return 'planned';
 
@@ -969,6 +970,19 @@ function tag(t) {
 
     let status =
         taskStatus(t);
+
+
+    if (
+        status ===
+        'done'
+    ) {
+
+        return `
+        <span class="tag done">
+        Done
+        </span>
+        `;
+    }
 
 
     if (
@@ -1015,19 +1029,6 @@ function tag(t) {
 
     }
 
-
-
-    if (
-        status ===
-        'done'
-    ) {
-
-        return `
-        <span class=\"tag done\">
-        Done
-        </span>
-        `;
-    }
 
     return `
     <span class="tag future">
@@ -1981,7 +1982,7 @@ function render() {
                     ===
                     'done'
                 )
-                    return t.type === 'Service' && t.done;
+                    return !!t.done;
 
 
                 if (
@@ -2039,7 +2040,9 @@ function render() {
                 &&
 
                 !t.planned
+
                 &&
+
                 !t.done
 
                 &&
@@ -2069,6 +2072,10 @@ function render() {
 
                 &&
 
+                !t.done
+
+                &&
+
                 daysTo(
                     t.due
                 )
@@ -2085,7 +2092,9 @@ function render() {
 
             t =>
                 !t.planned
+
                 &&
+
                 !t.done
 
                 &&
@@ -2328,38 +2337,31 @@ function render() {
 
             <td>
 
-            <button
-                class="ok"
-                onclick="setPlanned(
-                    '${t.type}',
-                    '${t.id}',
-                    ${!t.planned}
-                )"
-                ${t.done ? 'disabled' : ''}
-            >
-            ${
-                t.planned
-                ?
-                'Unplan'
-                :
-                'Planned'
-            }
-            </button>
-
             ${
                 t.type === 'Service'
                 ?
-                `
-                <button
-                    class="primary"
-                    onclick="setServiceDone(
+                `<button
+                    class="ok"
+                    onclick="setServiceDone('${t.id}', ${!t.done})"
+                >
+                    ${t.done ? 'Reopen' : 'Done'}
+                </button>`
+                :
+                ''
+            }
+
+            ${
+                !t.done
+                ?
+                `<button
+                    onclick="setPlanned(
+                        '${t.type}',
                         '${t.id}',
-                        ${!t.done}
+                        ${!t.planned}
                     )"
                 >
-                ${t.done ? 'Reopen' : 'Done'}
-                </button>
-                `
+                    ${t.planned ? 'Unplan' : 'Planned'}
+                </button>`
                 :
                 ''
             }
@@ -2870,29 +2872,6 @@ function renderDetail() {
         );
 
 
-    const services =
-
-        data.services
-
-        .filter(
-
-            s =>
-                s.project_id
-                ===
-                p.id
-
-        )
-
-        .sort(
-
-            (a,b) =>
-                a.due_date.localeCompare(
-                    b.due_date
-                )
-
-        );
-
-
     const expiry =
 
         addMonths(
@@ -2901,6 +2880,26 @@ function renderDetail() {
 
             p.dlp_months
 
+        );
+
+
+    const services =
+
+        data.services
+
+        .filter(
+            service =>
+                service.project_id
+                ===
+                p.id
+        )
+
+        .sort(
+            (a,b) =>
+                String(a.due_date)
+                .localeCompare(
+                    String(b.due_date)
+                )
         );
 
 
@@ -2976,18 +2975,29 @@ function renderDetail() {
 
     </div>
 
+
     <div class="card">
+
     <div class="title">
+
     <div>
-    <h2>Project Services</h2>
-    <span class="muted">
-    All scheduled services are shown, including Planned and Done services.
-    </span>
+    <h2>Services</h2>
+    <span class="muted">All scheduled services, including Planned and Done</span>
     </div>
+
+    <button
+        class="primary"
+        onclick="serviceForm()"
+    >
+    + Add Service
+    </button>
+
     </div>
 
     <div class="wrap">
+
     <table>
+
     <thead>
     <tr>
     <th>Service</th>
@@ -2996,58 +3006,72 @@ function renderDetail() {
     <th>Actions</th>
     </tr>
     </thead>
+
     <tbody>
+
     ${
         services.length
         ?
         services.map(
-            s => `
+            service => `
             <tr>
+
             <td>
-            ${s.sequence_no ? 'Service ' + s.sequence_no : 'DLP Service'}
+            ${
+                service.sequence_no
+                ?
+                'Service ' + service.sequence_no
+                :
+                'DLP Service'
+            }
             </td>
 
             <td>
             <input
                 type="date"
-                value="${s.due_date}"
-                onchange="updateServiceDate(
-                    '${s.id}',
-                    this.value
-                )"
+                value="${service.due_date || ''}"
+                onchange="updateServiceDate('${service.id}', this.value)"
             >
             </td>
 
             <td>
             ${tag({
-                ...s,
-                due: s.due_date
+                ...service,
+                due: service.due_date,
+                type: 'Service'
             })}
             </td>
 
             <td>
-            <button
-                class="ok"
-                onclick="setPlanned(
-                    'Service',
-                    '${s.id}',
-                    ${!s.planned}
-                )"
-                ${s.done ? 'disabled' : ''}
-            >
-            ${s.planned ? 'Unplan' : 'Planned'}
-            </button>
 
             <button
-                class="primary"
-                onclick="setServiceDone(
-                    '${s.id}',
-                    ${!s.done}
-                )"
+                class="ok"
+                onclick="setServiceDone('${service.id}', ${!service.done})"
             >
-            ${s.done ? 'Reopen' : 'Done'}
+            ${service.done ? 'Reopen' : 'Done'}
             </button>
+
+            ${
+                !service.done
+                ?
+                `<button
+                    onclick="setPlanned('Service', '${service.id}', ${!service.planned})"
+                >
+                ${service.planned ? 'Unplan' : 'Planned'}
+                </button>`
+                :
+                ''
+            }
+
+            <button
+                class="danger"
+                onclick="deleteService('${service.id}')"
+            >
+            Delete
+            </button>
+
             </td>
+
             </tr>
             `
         ).join('')
@@ -3060,13 +3084,18 @@ function renderDetail() {
         </tr>
         `
     }
+
     </tbody>
+
     </table>
+
     </div>
+
     </div>
 
 
     <div class="card">
+
     <h2>
     BMUs & Certificates
     </h2>
@@ -3358,6 +3387,185 @@ function renderDetail() {
 
     `;
 
+}
+
+
+
+/* =========================================================
+   SERVICES
+========================================================= */
+
+function serviceForm() {
+
+    const project =
+        data.projects.find(
+            item => item.id === current
+        );
+
+    if (!project)
+        return;
+
+    const defaultDate =
+        new Date().toISOString().slice(0,10);
+
+    $('box').innerHTML = `
+
+    <h2>Add Service</h2>
+
+    <p class="muted">
+    Add an additional service to ${esc(project.name)}.
+    The next available service number will be assigned automatically.
+    </p>
+
+    <form onsubmit="addService(event)">
+
+    <label>Scheduled Date</label>
+
+    <input
+        type="date"
+        name="due"
+        value="${defaultDate}"
+        required
+    >
+
+    <br><br>
+
+    <button class="primary">Add Service</button>
+
+    <button
+        type="button"
+        onclick="closeModal()"
+    >
+    Cancel
+    </button>
+
+    </form>
+    `;
+
+    $('modal').classList.remove('hidden');
+}
+
+
+async function addService(e) {
+
+    e.preventDefault();
+
+    const form = new FormData(e.target);
+    const dueDate = form.get('due');
+
+    const projectServices =
+        data.services.filter(
+            service => service.project_id === current
+        );
+
+    const nextSequence =
+        projectServices.reduce(
+            (maximum, service) =>
+                Math.max(
+                    maximum,
+                    Number(service.sequence_no) || 0
+                ),
+            0
+        ) + 1;
+
+    const { error } =
+        await sb
+        .from('services')
+        .insert({
+            project_id: current,
+            sequence_no: nextSequence,
+            due_date: dueDate,
+            planned: false,
+            done: false
+        });
+
+    if (error) {
+        alert(error.message);
+        return;
+    }
+
+    closeModal();
+    await refresh();
+    toast('Service added');
+}
+
+
+async function updateServiceDate(id, dueDate) {
+
+    if (!dueDate)
+        return;
+
+    const { error } =
+        await sb
+        .from('services')
+        .update({
+            due_date: dueDate,
+            planned: false,
+            done: false,
+            snooze_until: null
+        })
+        .eq('id', id);
+
+    if (error) {
+        alert(error.message);
+        await refresh();
+        return;
+    }
+
+    await refresh();
+    toast('Service date updated');
+}
+
+
+async function deleteService(id) {
+
+    if (!confirm('Delete this service?'))
+        return;
+
+    const { error } =
+        await sb
+        .from('services')
+        .delete()
+        .eq('id', id);
+
+    if (error) {
+        alert(error.message);
+        return;
+    }
+
+    await refresh();
+    toast('Service deleted');
+}
+
+
+async function setServiceDone(id, value) {
+
+    const changes =
+        value
+        ?
+        {
+            done: true,
+            planned: false,
+            snooze_until: null
+        }
+        :
+        {
+            done: false
+        };
+
+    const { error } =
+        await sb
+        .from('services')
+        .update(changes)
+        .eq('id', id);
+
+    if (error) {
+        alert(error.message);
+        return;
+    }
+
+    await refresh();
+    toast(value ? 'Service marked Done' : 'Service reopened');
 }
 
 
@@ -3851,120 +4059,6 @@ async function deleteCertificate(
 
 
 /* =========================================================
-   SERVICE DATE AND COMPLETION
-========================================================= */
-
-async function updateServiceDate(
-    id,
-    dueDate
-) {
-
-    if (!dueDate)
-        return;
-
-    const {
-        error
-    } =
-
-    await sb
-
-        .from(
-            'services'
-        )
-
-        .update({
-            due_date:
-                dueDate
-        })
-
-        .eq(
-            'id',
-            id
-        );
-
-
-    if (error) {
-
-        alert(
-            error.message
-        );
-
-        return;
-    }
-
-
-    await refresh();
-
-    toast(
-        'Service date updated'
-    );
-}
-
-
-async function setServiceDone(
-    id,
-    value
-) {
-
-    const changes = {
-        done:
-            value
-    };
-
-
-    if (value) {
-
-        changes.planned =
-            false;
-
-        changes.snooze_until =
-            null;
-    }
-
-
-    const {
-        error
-    } =
-
-    await sb
-
-        .from(
-            'services'
-        )
-
-        .update(
-            changes
-        )
-
-        .eq(
-            'id',
-            id
-        );
-
-
-    if (error) {
-
-        alert(
-            error.message
-        );
-
-        return;
-    }
-
-
-    await refresh();
-
-    toast(
-        value
-        ?
-        'Service marked Done'
-        :
-        'Service reopened'
-    );
-}
-
-
-/* =========================================================
    PLANNED STATUS
 ========================================================= */
 
@@ -4110,13 +4204,9 @@ function showReminders() {
             t => {
 
                 if (
-                    t.done
-                )
-                    return false;
-
-
-                if (
                     t.planned
+                    ||
+                    t.done
                 )
                     return false;
 
@@ -5025,16 +5115,6 @@ async function importExcel(e) {
                             ===
                             'true',
 
-                    done:
-                        row.done === true
-                        ||
-                        String(
-                            row.done
-                        )
-                        .toLowerCase()
-                        ===
-                        'true',
-
                         snooze_until:
                             excelDate(
                                 row.snooze_until
@@ -5132,6 +5212,16 @@ async function importExcel(e) {
                         ||
                         String(
                             row.planned
+                        )
+                        .toLowerCase()
+                        ===
+                        'true',
+
+                    done:
+                        row.done === true
+                        ||
+                        String(
+                            row.done
                         )
                         .toLowerCase()
                         ===
