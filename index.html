@@ -233,8 +233,18 @@ th {
 }
 
 .done {
-    background:#e2e8f0;
-    color:#334155;
+    background:#eceff3;
+    color:#4c596b;
+}
+
+.valid {
+    background:#e7f5ed;
+    color:var(--green);
+}
+
+.expired {
+    background:#ffe5e5;
+    color:var(--red);
 }
 
 /* IMPORTANT */
@@ -501,17 +511,13 @@ Use your registered email address and password.
 
 <select id="status" onchange="render()">
 
-<option value="active">Active</option>
+<option value="dashboard">Dashboard items</option>
 
-<option value="all">All</option>
+<option value="service-upcoming">Upcoming services (within 21 days)</option>
 
-<option value="overdue">Overdue</option>
+<option value="service-overdue">Overdue services</option>
 
-<option value="due14">Due within 14 days</option>
-
-<option value="planned">Planned</option>
-
-<option value="done">Done</option>
+<option value="certificate-expiring">Certificates expiring within 30 days</option>
 
 </select>
 
@@ -577,17 +583,17 @@ Disabled
 
 <div class="stat">
 <b id="nSvc">0</b>
-<span>Due Services</span>
+<span>Upcoming Services</span>
 </div>
 
 <div class="stat">
 <b id="nCert">0</b>
-<span>Due Certificates</span>
+<span>Expiring Certificates</span>
 </div>
 
 <div class="stat">
 <b id="nLate">0</b>
-<span>Overdue</span>
+<span>Overdue Services</span>
 </div>
 
 </div>
@@ -662,7 +668,7 @@ Service & Certificate Dashboard
 
 <tr>
 
-<th>Due Date</th>
+<th>Scheduled / Expiry Date</th>
 <th>Project</th>
 <th>BMU</th>
 <th>Task</th>
@@ -890,25 +896,17 @@ function addMonths(dateString, months) {
 
 function daysTo(dateString) {
 
-    return Math.ceil(
+    const [year, month, day] = String(dateString)
+        .split('-')
+        .map(Number);
 
-        (
-            new Date(
-                dateString +
-                'T23:59:59'
-            )
+    const due = new Date(year, month - 1, day);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
-            -
-
-            new Date()
-
-        )
-
-        / 86400000
-
-    );
-
+    return Math.round((due - today) / 86400000);
 }
+
 
 
 function monthsRemaining(
@@ -937,107 +935,50 @@ function monthsRemaining(
    STATUS
 ========================================================= */
 
-function taskStatus(t) {
-
-    if (t.done)
-        return 'done';
-
-
-    if (t.planned)
-        return 'planned';
-
-
-    let n =
-        daysTo(
-            t.due
-        );
-
-
-    if (n < 0)
-        return 'overdue';
-
-
-    if (n <= 14)
-        return 'due';
-
-
-    return 'future';
-
+function serviceStatus(t) {
+    if (t.done) return 'done';
+    if (t.planned) return 'planned';
+    return daysTo(t.due) < 0 ? 'overdue' : 'upcoming';
 }
 
+function certificateStatus(t) {
+    return daysTo(t.due) < 0 ? 'expired' : 'valid';
+}
+
+function taskStatus(t) {
+    return t.type === 'Certificate'
+        ? certificateStatus(t)
+        : serviceStatus(t);
+}
 
 function tag(t) {
+    const status = taskStatus(t);
+    const labels = {
+        upcoming: 'Upcoming',
+        planned: 'Planned',
+        overdue: 'Overdue',
+        done: 'Done',
+        valid: 'Valid',
+        expired: 'Expired'
+    };
 
-    let status =
-        taskStatus(t);
-
-
-    if (
-        status ===
-        'done'
-    ) {
-
-        return `
-        <span class="tag done">
-        Done
-        </span>
-        `;
-    }
-
-
-    if (
-        status ===
-        'overdue'
-    ) {
-
-        return `
-        <span class="tag overdue">
-        Overdue
-        </span>
-        `;
-
-    }
-
-
-    if (
-        status ===
-        'due'
-    ) {
-
-        return `
-        <span class="tag due">
-        Due ${Math.max(
-            0,
-            daysTo(t.due)
-        )}d
-        </span>
-        `;
-
-    }
-
-
-    if (
-        status ===
-        'planned'
-    ) {
-
-        return `
-        <span class="tag planned">
-        Planned
-        </span>
-        `;
-
-    }
-
-
-    return `
-    <span class="tag future">
-    Upcoming
-    </span>
-    `;
-
+    return `<span class="tag ${status}">${labels[status]}</span>`;
 }
 
+function isDashboardTask(t) {
+    const remaining = daysTo(t.due);
+
+    if (t.type === 'Service') {
+        const status = serviceStatus(t);
+        return status === 'overdue'
+            || (status === 'upcoming' && remaining >= 0 && remaining <= 21);
+    }
+
+    // Certificates appear only while still valid and expiring in 30 days.
+    return certificateStatus(t) === 'valid'
+        && remaining >= 0
+        && remaining <= 30;
+}
 
 /* =========================================================
    START APPLICATION
@@ -1823,565 +1764,99 @@ function getTasks(
 ========================================================= */
 
 function render() {
-
-    if (!profile)
-        return;
-
-
-    const oldUser =
-        $('userView').value;
-
-
-    let options;
-
-
-    if (
-        profile.role
-        ===
-        'admin'
-    ) {
-
-        options = [
-
-            [
-                'all',
-                'Admin - All Projects'
-            ],
-
-            ...data.profiles.map(
-
-                p => [
-
-                    p.id,
-
-                    p.display_name
-
-                ]
-
-            )
-
-        ];
-
-    }
-    else {
-
-        options = [
-
-            [
-
-                profile.id,
-
-                profile.display_name
-
-            ]
-
-        ];
-
-    }
-
-
-    $('userView')
-        .innerHTML =
-
-        options.map(
-
-            ([value,name]) => `
-
-            <option
-                value="${esc(value)}"
-                ${value === oldUser ? 'selected' : ''}
-            >
-                ${esc(name)}
-            </option>
-
-            `
-
-        ).join('');
-
-
-    const projects =
-        allowedProjects();
-
-
-    let allTaskList =
-        getTasks(
-            projects
-        );
-
-
-    let taskList =
-        [...allTaskList];
-
-
-    const filter =
-        $('status').value;
-
-
-    const search =
-        $('search')
-            .value
-            .toLowerCase();
-
-
-    taskList =
-        taskList.filter(
-
-            t => {
-
-                const text = [
-
-                    t.project,
-
-                    t.bmu,
-
-                    t.name,
-
-                    t.type
-
-                ]
-                .join(' ')
-                .toLowerCase();
-
-
-                if (
-                    search
-                    &&
-                    !text.includes(
-                        search
-                    )
-                )
-                    return false;
-
-
-                if (
-                    filter
-                    ===
-                    'all'
-                )
-                    return true;
-
-
-                if (
-                    filter
-                    ===
-                    'active'
-                )
-                    return !t.planned && !t.done;
-
-
-                if (
-                    filter
-                    ===
-                    'planned'
-                )
-                    return t.planned && !t.done;
-
-
-                if (
-                    filter
-                    ===
-                    'done'
-                )
-                    return !!t.done;
-
-
-                if (
-                    filter
-                    ===
-                    'overdue'
-                )
-                    return taskStatus(t)
-                        ===
-                        'overdue';
-
-
-                if (
-                    filter
-                    ===
-                    'due14'
-                )
-                    return [
-
-                        'due',
-
-                        'overdue'
-
-                    ].includes(
-                        taskStatus(t)
-                    );
-
-
-                return true;
-
-            }
-
-        );
-
-
-    /*
-    STATISTICS
-    */
-
-    $('nProj')
-        .textContent =
-        projects.length;
-
-
-    $('nSvc')
-        .textContent =
-
-        allTaskList.filter(
-
-            t =>
-                t.type
-                ===
-                'Service'
-
-                &&
-
-                !t.planned
-
-                &&
-
-                !t.done
-
-                &&
-
-                daysTo(
-                    t.due
-                )
-                <=
-                14
-
-        ).length;
-
-
-    $('nCert')
-        .textContent =
-
-        allTaskList.filter(
-
-            t =>
-                t.type
-                ===
-                'Certificate'
-
-                &&
-
-                !t.planned
-
-                &&
-
-                !t.done
-
-                &&
-
-                daysTo(
-                    t.due
-                )
-                <=
-                14
-
-        ).length;
-
-
-    $('nLate')
-        .textContent =
-
-        allTaskList.filter(
-
-            t =>
-                !t.planned
-
-                &&
-
-                !t.done
-
-                &&
-
-                daysTo(
-                    t.due
-                )
-                <
-                0
-
-        ).length;
-
-
-    /*
-    PROJECT TABLE
-    */
-
-    if (
-        projects.length
-        ===
-        0
-    ) {
-
-        $('projects')
-            .innerHTML = `
-
-        <tr>
-
-        <td
-            colspan="9"
-            class="empty"
-        >
-
-        No projects found.
-
-        </td>
-
-        </tr>
-
-        `;
-
-    }
-    else {
-
-        $('projects')
-            .innerHTML =
-
-        projects.map(
-
-            p => {
-
-                const expiry =
-
-                    addMonths(
-
-                        p.dlp_start,
-
-                        p.dlp_months
-
-                    );
-
-
-                return `
-
-                <tr>
-
-                <td>
-
-                <span
-                    class="link"
-                    onclick="openProject('${p.id}')"
-                >
-
-                ${esc(p.name)}
-
-                </span>
-
-                </td>
-
-
-                <td>
-                ${esc(
-                    ownerName(
-                        p.owner_id
-                    )
-                )}
-                </td>
-
-
-                <td>
-                ${p.dlp_start}
-                </td>
-
-
-                <td>
-                ${p.dlp_months}
-                months
-                </td>
-
-
-                <td>
-                ${expiry}
-                </td>
-
-
-                <td>
-                ${monthsRemaining(
-                    expiry
-                )}
-                </td>
-
-
-                <td>
-                ${esc(
-                    p.service_frequency
-                )}
-                </td>
-
-
-                <td>
-
-                ${
-                    data.bmus.filter(
-
-                        b =>
-                            b.project_id
-                            ===
-                            p.id
-
-                    ).length
-                }
-
-                </td>
-
-
-                <td>
-
-                <button
-                    class="danger"
-                    onclick="deleteProject('${p.id}')"
-                >
-
-                Delete
-
-                </button>
-
-                </td>
-
-
-                </tr>
-
-                `;
-
-            }
-
-        ).join('');
-
-    }
-
-
-    /*
-    TASK TABLE
-    */
-
-    taskList.sort(
-
-        (a,b) =>
-            a.due.localeCompare(
-                b.due
-            )
-
-    );
-
-
-    if (
-        taskList.length
-        ===
-        0
-    ) {
-
-        $('tasks')
-            .innerHTML = `
-
-        <tr>
-
-        <td
-            colspan="7"
-            class="empty"
-        >
-
-        No matching tasks.
-
-        </td>
-
-        </tr>
-
-        `;
-
-    }
-    else {
-
-        $('tasks')
-            .innerHTML =
-
-        taskList.map(
-
-            t => `
-
+    if (!profile) return;
+
+    const oldUser = $('userView').value;
+    const options = profile.role === 'admin'
+        ? [['all', 'Admin - All Projects'], ...data.profiles.map(p => [p.id, p.display_name])]
+        : [[profile.id, profile.display_name]];
+
+    $('userView').innerHTML = options.map(([value, name]) => `
+        <option value="${esc(value)}" ${value === oldUser ? 'selected' : ''}>
+            ${esc(name)}
+        </option>
+    `).join('');
+
+    const projects = allowedProjects();
+    const allTaskList = getTasks(projects);
+    const dashboardTasks = allTaskList.filter(isDashboardTask);
+    const filter = $('status').value;
+    const search = $('search').value.toLowerCase();
+
+    let taskList = dashboardTasks.filter(t => {
+        const text = [t.project, t.bmu, t.name, t.type].join(' ').toLowerCase();
+        if (search && !text.includes(search)) return false;
+        if (filter === 'service-upcoming') {
+            return t.type === 'Service' && serviceStatus(t) === 'upcoming';
+        }
+        if (filter === 'service-overdue') {
+            return t.type === 'Service' && serviceStatus(t) === 'overdue';
+        }
+        if (filter === 'certificate-expiring') {
+            return t.type === 'Certificate';
+        }
+        return true;
+    });
+
+    $('nProj').textContent = projects.length;
+    $('nSvc').textContent = allTaskList.filter(t =>
+        t.type === 'Service'
+        && serviceStatus(t) === 'upcoming'
+        && daysTo(t.due) >= 0
+        && daysTo(t.due) <= 21
+    ).length;
+    $('nCert').textContent = allTaskList.filter(t =>
+        t.type === 'Certificate'
+        && certificateStatus(t) === 'valid'
+        && daysTo(t.due) >= 0
+        && daysTo(t.due) <= 30
+    ).length;
+    $('nLate').textContent = allTaskList.filter(t =>
+        t.type === 'Service' && serviceStatus(t) === 'overdue'
+    ).length;
+
+    $('projects').innerHTML = projects.length ? projects.map(p => {
+        const expiry = addMonths(p.dlp_start, p.dlp_months);
+        const bmuCount = data.bmus.filter(b => b.project_id === p.id).length;
+        return `
             <tr>
-
-            <td>
-            ${t.due}
-            </td>
-
-
-            <td>
-            ${esc(t.project)}
-            </td>
-
-
-            <td>
-            ${esc(t.bmu)}
-            </td>
-
-
-            <td>
-            ${esc(t.name)}
-            </td>
-
-
-            <td>
-            ${esc(t.type)}
-            </td>
-
-
-            <td>
-            ${tag(t)}
-            </td>
-
-
-            <td>
-
-            ${
-                t.type === 'Service'
-                ?
-                `<button
-                    class="ok"
-                    onclick="setServiceDone('${t.id}', ${!t.done})"
-                >
-                    ${t.done ? 'Reopen' : 'Done'}
-                </button>`
-                :
-                ''
-            }
-
-            ${
-                !t.done
-                ?
-                `<button
-                    onclick="setPlanned(
-                        '${t.type}',
-                        '${t.id}',
-                        ${!t.planned}
-                    )"
-                >
-                    ${t.planned ? 'Unplan' : 'Planned'}
-                </button>`
-                :
-                ''
-            }
-
-            </td>
-
+                <td><span class="link" onclick="openProject('${p.id}')">${esc(p.name)}</span></td>
+                <td>${esc(ownerName(p.owner_id))}</td>
+                <td>${p.dlp_start}</td>
+                <td>${p.dlp_months} months</td>
+                <td>${expiry}</td>
+                <td>${monthsRemaining(expiry)}</td>
+                <td>${esc(p.service_frequency)}</td>
+                <td>${bmuCount}</td>
+                <td><button class="danger" onclick="deleteProject('${p.id}')">Delete</button></td>
             </tr>
+        `;
+    }).join('') : `
+        <tr><td colspan="9" class="empty">No projects found.</td></tr>
+    `;
 
-            `
+    taskList.sort((a, b) => a.due.localeCompare(b.due));
+    $('tasks').innerHTML = taskList.length ? taskList.map(t => `
+        <tr>
+            <td>${t.due}</td>
+            <td>${esc(t.project)}</td>
+            <td>${esc(t.bmu)}</td>
+            <td>${esc(t.name)}</td>
+            <td>${esc(t.type)}</td>
+            <td>${tag(t)}</td>
+            <td>
+                ${t.type === 'Service' ? `
+                    <button onclick="setServicePlanned('${t.id}', true)">Plan</button>
+                    <button class="ok" onclick="setServiceDone('${t.id}', true)">Done</button>
+                ` : ''}
+            </td>
+        </tr>
+    `).join('') : `
+        <tr><td colspan="7" class="empty">No dashboard items.</td></tr>
+    `;
 
-        ).join('');
-
-    }
-
-
-    if (current)
-        renderDetail();
-
+    if (current) renderDetail();
 }
-
 
 /* =========================================================
    ADD PROJECT
@@ -2839,645 +2314,152 @@ function back() {
 
 
 function renderDetail() {
-
-    const p =
-
-        data.projects.find(
-
-            x =>
-                x.id
-                ===
-                current
-
-        );
-
-
+    const p = data.projects.find(x => x.id === current);
     if (!p) {
-
         back();
         return;
-
     }
 
+    const bmus = data.bmus.filter(b => b.project_id === p.id);
+    const services = data.services
+        .filter(service => service.project_id === p.id)
+        .sort((a, b) => a.due_date.localeCompare(b.due_date));
+    const expiry = addMonths(p.dlp_start, p.dlp_months);
 
-    const bmus =
-
-        data.bmus.filter(
-
-            b =>
-                b.project_id
-                ===
-                p.id
-
-        );
-
-
-    const expiry =
-
-        addMonths(
-
-            p.dlp_start,
-
-            p.dlp_months
-
-        );
-
-
-    const services =
-
-        data.services
-
-        .filter(
-            service =>
-                service.project_id
-                ===
-                p.id
-        )
-
-        .sort(
-            (a,b) =>
-                String(a.due_date)
-                .localeCompare(
-                    String(b.due_date)
-                )
-        );
-
-
-    $('detail')
-        .innerHTML = `
-
-
-    <button onclick="back()">
-
-    ← Back to Dashboard
-
-    </button>
-
-
-    <br><br>
-
-
-    <div class="card">
-
-
-    <div class="title">
-
-
-    <div>
-
-    <h2>
-    ${esc(p.name)}
-    </h2>
-
-
-    <span class="muted">
-
-    User:
-    ${esc(
-        ownerName(
-            p.owner_id
-        )
-    )}
-
-    · DLP:
-
-    ${p.dlp_start}
-
-    to
-
-    ${expiry}
-
-    ·
-
-    ${esc(
-        p.service_frequency
-    )}
-
-    Services
-
-    </span>
-
-    </div>
-
-
-    <button
-        class="primary"
-        onclick="bmuForm()"
-    >
-
-    + Add BMU
-
-    </button>
-
-
-    </div>
-
-
-    </div>
-
-
-    <div class="card">
-
-    <div class="title">
-
-    <div>
-    <h2>Services</h2>
-    <span class="muted">All scheduled services, including Planned and Done</span>
-    </div>
-
-    <button
-        class="primary"
-        onclick="serviceForm()"
-    >
-    + Add Service
-    </button>
-
-    </div>
-
-    <div class="wrap">
-
-    <table>
-
-    <thead>
-    <tr>
-    <th>Service</th>
-    <th>Scheduled Date</th>
-    <th>Status</th>
-    <th>Actions</th>
-    </tr>
-    </thead>
-
-    <tbody>
-
-    ${
-        services.length
-        ?
-        services.map(
-            service => `
+    const serviceRows = services.length ? services.map(service => {
+        const task = {...service, due: service.due_date, type: 'Service'};
+        return `
             <tr>
-
-            <td>
-            ${
-                service.sequence_no
-                ?
-                'Service ' + service.sequence_no
-                :
-                'DLP Service'
-            }
-            </td>
-
-            <td>
-            <input
-                type="date"
-                value="${service.due_date || ''}"
-                onchange="updateServiceDate('${service.id}', this.value)"
-            >
-            </td>
-
-            <td>
-            ${tag({
-                ...service,
-                due: service.due_date,
-                type: 'Service'
-            })}
-            </td>
-
-            <td>
-
-            <button
-                class="ok"
-                onclick="setServiceDone('${service.id}', ${!service.done})"
-            >
-            ${service.done ? 'Reopen' : 'Done'}
-            </button>
-
-            ${
-                !service.done
-                ?
-                `<button
-                    onclick="setPlanned('Service', '${service.id}', ${!service.planned})"
-                >
-                ${service.planned ? 'Unplan' : 'Planned'}
-                </button>`
-                :
-                ''
-            }
-
-            <button
-                class="danger"
-                onclick="deleteService('${service.id}')"
-            >
-            Delete
-            </button>
-
-            </td>
-
+                <td>${service.sequence_no ? `Service ${service.sequence_no}` : 'DLP Service'}</td>
+                <td>
+                    <input type="date" value="${service.due_date}"
+                        onchange="updateServiceDate('${service.id}', this.value)">
+                </td>
+                <td>${tag(task)}</td>
+                <td>
+                    ${service.done ? `
+                        <button onclick="setServiceDone('${service.id}', false)">Reopen</button>
+                    ` : `
+                        <button onclick="setServicePlanned('${service.id}', ${!service.planned})">
+                            ${service.planned ? 'Unplan' : 'Plan'}
+                        </button>
+                        <button class="ok" onclick="setServiceDone('${service.id}', true)">Done</button>
+                    `}
+                    <button class="danger" onclick="deleteService('${service.id}')">Delete</button>
+                </td>
             </tr>
-            `
-        ).join('')
-        :
-        `
-        <tr>
-        <td colspan="4" class="empty">
-        No services scheduled for this project.
-        </td>
-        </tr>
-        `
-    }
+        `;
+    }).join('') : `<tr><td colspan="4" class="empty">No services added.</td></tr>`;
 
-    </tbody>
+    const bmuBlocks = bmus.length ? bmus.map(b => {
+        const certs = data.certificates.filter(c => c.bmu_id === b.id);
+        const certificateRows = certs.length ? certs.map(c => `
+            <tr>
+                <td>${esc(c.certificate_type)}</td>
+                <td>
+                    <input type="date" value="${c.issue_date}"
+                        onchange="updateCertificateDate('${c.id}', this.value)">
+                </td>
+                <td>${VALID[c.certificate_type]} months</td>
+                <td>${c.expiry_date}</td>
+                <td>${tag({...c, due: c.expiry_date, type: 'Certificate'})}</td>
+                <td>
+                    <button class="danger" onclick="deleteCertificate('${c.id}')">Delete</button>
+                </td>
+            </tr>
+        `).join('') : `<tr><td colspan="6" class="empty">No certificates added.</td></tr>`;
 
-    </table>
-
-    </div>
-
-    </div>
-
-
-    <div class="card">
-
-    <h2>
-    BMUs & Certificates
-    </h2>
-
-
-    ${
-        bmus.length
-
-        ?
-
-        bmus.map(
-
-            b => {
-
-                const certs =
-
-                    data.certificates.filter(
-
-                        c =>
-                            c.bmu_id
-                            ===
-                            b.id
-
-                    );
-
-
-                return `
-
-
-                <div class="bmu">
-
-
+        return `
+            <div class="bmu">
                 <div class="title">
-
-
-                <h3>
-                ${esc(b.name)}
-                </h3>
-
-
-                <div class="actions">
-
-
-                <button
-                    onclick="certificateForm('${b.id}')"
-                >
-
-                + Add Certificate
-
-                </button>
-
-
-                <button
-                    class="danger"
-                    onclick="deleteBmu('${b.id}')"
-                >
-
-                Delete BMU
-
-                </button>
-
-
+                    <h3>${esc(b.name)}</h3>
+                    <div class="actions">
+                        <button onclick="certificateForm('${b.id}')">+ Add Certificate</button>
+                        <button class="danger" onclick="deleteBmu('${b.id}')">Delete BMU</button>
+                    </div>
                 </div>
-
-
-                </div>
-
-
                 <div class="wrap">
-
-
-                <table>
-
-
-                <thead>
-
-                <tr>
-
-                <th>
-                Certificate Type
-                </th>
-
-                <th>
-                Issue Date
-                </th>
-
-                <th>
-                Validity
-                </th>
-
-                <th>
-                Expiry Date
-                </th>
-
-                <th>
-                Status
-                </th>
-
-                <th>
-                Actions
-                </th>
-
-                </tr>
-
-                </thead>
-
-
-                <tbody>
-
-
-                ${
-                    certs.length
-
-                    ?
-
-                    certs.map(
-
-                        c => `
-
-
-                        <tr>
-
-
-                        <td>
-
-                        ${esc(
-                            c.certificate_type
-                        )}
-
-                        </td>
-
-
-                        <td>
-
-                        <input
-                            type="date"
-                            value="${c.issue_date}"
-                            onchange="
-                            updateCertificateDate(
-                                '${c.id}',
-                                this.value
-                            )
-                            "
-                        >
-
-                        </td>
-
-
-                        <td>
-
-                        ${
-                            VALID[
-                                c.certificate_type
-                            ]
-                        }
-                        months
-
-                        </td>
-
-
-                        <td>
-
-                        ${c.expiry_date}
-
-                        </td>
-
-
-                        <td>
-
-                        ${
-                            tag({
-
-                                ...c,
-
-                                due:
-                                    c.expiry_date
-
-                            })
-                        }
-
-                        </td>
-
-
-                        <td>
-
-
-                        <button
-                            class="ok"
-                            onclick="
-                            setPlanned(
-                                'Certificate',
-                                '${c.id}',
-                                ${!c.planned}
-                            )
-                            "
-                        >
-
-                        ${
-                            c.planned
-                            ?
-                            'Unplan'
-                            :
-                            'Planned'
-                        }
-
-                        </button>
-
-
-                        <button
-                            class="danger"
-                            onclick="
-                            deleteCertificate(
-                                '${c.id}'
-                            )
-                            "
-                        >
-
-                        Delete
-
-                        </button>
-
-
-                        </td>
-
-
-                        </tr>
-
-
-                        `
-
-                    ).join('')
-
-                    :
-
-                    `
-
-                    <tr>
-
-                    <td
-                        colspan="6"
-                        class="empty"
-                    >
-
-                    No certificates added.
-
-                    </td>
-
-                    </tr>
-
-                    `
-
-                }
-
-
-                </tbody>
-
-
-                </table>
-
-
+                    <table>
+                        <thead><tr>
+                            <th>Certificate Type</th><th>Issue Date</th><th>Validity</th>
+                            <th>Expiry Date</th><th>Status</th><th>Actions</th>
+                        </tr></thead>
+                        <tbody>${certificateRows}</tbody>
+                    </table>
                 </div>
+            </div>
+        `;
+    }).join('') : `<div class="empty">No BMUs added to this project.</div>`;
 
-
+    $('detail').innerHTML = `
+        <button onclick="back()">← Back to Dashboard</button><br><br>
+        <div class="card">
+            <div class="title">
+                <div>
+                    <h2>${esc(p.name)}</h2>
+                    <span class="muted">
+                        User: ${esc(ownerName(p.owner_id))} · DLP: ${p.dlp_start} to ${expiry}
+                        · ${esc(p.service_frequency)} Services
+                    </span>
                 </div>
-
-
-                `;
-
-            }
-
-        ).join('')
-
-        :
-
-        `
-
-        <div class="empty">
-
-        No BMUs added to this project.
-
+                <button class="primary" onclick="bmuForm()">+ Add BMU</button>
+            </div>
         </div>
 
-        `
+        <div class="card">
+            <div class="title">
+                <h2>Services</h2>
+                <button class="primary" onclick="serviceForm()">+ Add Service</button>
+            </div>
+            <div class="wrap">
+                <table>
+                    <thead><tr><th>Service</th><th>Scheduled Date</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody>${serviceRows}</tbody>
+                </table>
+            </div>
+        </div>
 
-    }
-
-
-    </div>
-
+        <div class="card">
+            <h2>BMUs & Certificates</h2>
+            ${bmuBlocks}
+        </div>
     `;
-
 }
 
-
-
 /* =========================================================
-   SERVICES
+   SERVICE
 ========================================================= */
 
 function serviceForm() {
-
-    const project =
-        data.projects.find(
-            item => item.id === current
-        );
-
-    if (!project)
-        return;
-
-    const defaultDate =
-        new Date().toISOString().slice(0,10);
-
     $('box').innerHTML = `
-
-    <h2>Add Service</h2>
-
-    <p class="muted">
-    Add an additional service to ${esc(project.name)}.
-    The next available service number will be assigned automatically.
-    </p>
-
-    <form onsubmit="addService(event)">
-
-    <label>Scheduled Date</label>
-
-    <input
-        type="date"
-        name="due"
-        value="${defaultDate}"
-        required
-    >
-
-    <br><br>
-
-    <button class="primary">Add Service</button>
-
-    <button
-        type="button"
-        onclick="closeModal()"
-    >
-    Cancel
-    </button>
-
-    </form>
+        <h2>Add Service</h2>
+        <form onsubmit="addService(event)">
+            <label>Scheduled Date</label>
+            <input type="date" name="due" required>
+            <br><br>
+            <button class="primary">Add Service</button>
+            <button type="button" onclick="closeModal()">Cancel</button>
+        </form>
     `;
-
     $('modal').classList.remove('hidden');
 }
 
-
 async function addService(e) {
-
     e.preventDefault();
-
     const form = new FormData(e.target);
-    const dueDate = form.get('due');
+    const projectServices = data.services.filter(service => service.project_id === current);
+    const nextSequence = projectServices.reduce(
+        (max, service) => Math.max(max, Number(service.sequence_no) || 0),
+        0
+    ) + 1;
 
-    const projectServices =
-        data.services.filter(
-            service => service.project_id === current
-        );
-
-    const nextSequence =
-        projectServices.reduce(
-            (maximum, service) =>
-                Math.max(
-                    maximum,
-                    Number(service.sequence_no) || 0
-                ),
-            0
-        ) + 1;
-
-    const { error } =
-        await sb
-        .from('services')
-        .insert({
-            project_id: current,
-            sequence_no: nextSequence,
-            due_date: dueDate,
-            planned: false,
-            done: false
-        });
+    const {error} = await sb.from('services').insert({
+        project_id: current,
+        sequence_no: nextSequence,
+        due_date: form.get('due'),
+        planned: false,
+        done: false
+    });
 
     if (error) {
         alert(error.message);
@@ -3486,88 +2468,53 @@ async function addService(e) {
 
     closeModal();
     await refresh();
-    toast('Service added');
 }
-
 
 async function updateServiceDate(id, dueDate) {
-
-    if (!dueDate)
-        return;
-
-    const { error } =
-        await sb
-        .from('services')
-        .update({
-            due_date: dueDate,
-            planned: false,
-            done: false,
-            snooze_until: null
-        })
+    if (!dueDate) return;
+    const {error} = await sb.from('services')
+        .update({due_date: dueDate, snooze_until: null})
         .eq('id', id);
-
-    if (error) {
-        alert(error.message);
-        await refresh();
-        return;
-    }
-
-    await refresh();
-    toast('Service date updated');
-}
-
-
-async function deleteService(id) {
-
-    if (!confirm('Delete this service?'))
-        return;
-
-    const { error } =
-        await sb
-        .from('services')
-        .delete()
-        .eq('id', id);
-
     if (error) {
         alert(error.message);
         return;
     }
-
     await refresh();
-    toast('Service deleted');
 }
 
+async function setServicePlanned(id, value) {
+    const update = value
+        ? {planned: true, done: false, snooze_until: null}
+        : {planned: false};
+    const {error} = await sb.from('services').update(update).eq('id', id);
+    if (error) {
+        alert(error.message);
+        return;
+    }
+    await refresh();
+}
 
 async function setServiceDone(id, value) {
-
-    const changes =
-        value
-        ?
-        {
-            done: true,
-            planned: false,
-            snooze_until: null
-        }
-        :
-        {
-            done: false
-        };
-
-    const { error } =
-        await sb
-        .from('services')
-        .update(changes)
-        .eq('id', id);
-
+    const update = value
+        ? {done: true, planned: false, snooze_until: null}
+        : {done: false};
+    const {error} = await sb.from('services').update(update).eq('id', id);
     if (error) {
         alert(error.message);
         return;
     }
-
     await refresh();
-    toast(value ? 'Service marked Done' : 'Service reopened');
 }
 
+async function deleteService(id) {
+    if (!confirm('Delete this service?')) return;
+    const {error} = await sb.from('services').delete().eq('id', id);
+    if (error) {
+        alert(error.message);
+        return;
+    }
+    await refresh();
+}
 
 /* =========================================================
    BMU
@@ -3982,9 +2929,6 @@ async function updateCertificateDate(
             expiry_date:
                 expiry,
 
-            planned:
-                false,
-
             snooze_until:
                 null
 
@@ -4035,69 +2979,6 @@ async function deleteCertificate(
         )
 
         .delete()
-
-        .eq(
-            'id',
-            id
-        );
-
-
-    if (error) {
-
-        alert(
-            error.message
-        );
-
-        return;
-
-    }
-
-
-    await refresh();
-
-}
-
-
-/* =========================================================
-   PLANNED STATUS
-========================================================= */
-
-async function setPlanned(
-    type,
-    id,
-    value
-) {
-
-    const table =
-
-        type ===
-        'Service'
-
-        ?
-
-        'services'
-
-        :
-
-        'certificates';
-
-
-    const {
-        error
-    } =
-
-    await sb
-
-        .from(
-            table
-        )
-
-        .update({
-
-            planned:
-                value
-
-        })
 
         .eq(
             'id',
@@ -4184,174 +3065,35 @@ async function savePreference() {
 ========================================================= */
 
 function showReminders() {
+    if (!profile || !profile.popup_reminders) return;
 
-    if (
-        !profile
-        ||
-        !profile.popup_reminders
-    )
-        return;
+    const reminders = getTasks().filter(t => {
+        if (!isDashboardTask(t)) return false;
+        return !t.snooze_until || daysTo(t.snooze_until) <= 0;
+    });
 
+    if (!reminders.length) return;
 
-    const taskList =
-        getTasks();
-
-
-    const reminders =
-
-        taskList.filter(
-
-            t => {
-
-                if (
-                    t.planned
-                    ||
-                    t.done
-                )
-                    return false;
-
-
-                const effectiveDate =
-
-                    t.snooze_until
-                    ||
-                    t.due;
-
-
-                const remaining =
-
-                    daysTo(
-                        effectiveDate
-                    );
-
-
-                return (
-
-                    remaining >= 0
-
-                    &&
-
-                    remaining <= 14
-
-                );
-
-            }
-
-        );
-
-
-    if (
-        reminders.length
-        ===
-        0
-    )
-        return;
-
-
-    $('reminderRows')
-        .innerHTML =
-
-        reminders.map(
-
-            t => `
-
-
-            <div class="bmu">
-
-
-            <b>
-            ${esc(t.name)}
-            </b>
-
-
+    $('reminderRows').innerHTML = reminders.map(t => `
+        <div class="bmu">
+            <b>${esc(t.name)}</b>
             <div class="muted">
-
-            ${esc(t.project)}
-
-            ·
-
-            ${esc(t.bmu)}
-
-            · Due:
-
-            ${t.due}
-
+                ${esc(t.project)} · ${esc(t.bmu)} · Date: ${t.due} · ${tag(t)}
             </div>
-
-
             <br>
-
-
             <div class="actions">
-
-
-            <button
-                onclick="
-                snooze(
-                    '${t.type}',
-                    '${t.id}',
-                    1
-                )
-                "
-            >
-
-            Snooze 1 Day
-
-            </button>
-
-
-            <button
-                onclick="
-                snooze(
-                    '${t.type}',
-                    '${t.id}',
-                    3
-                )
-                "
-            >
-
-            Snooze 3 Days
-
-            </button>
-
-
-            <button
-                class="ok"
-                onclick="
-                setPlanned(
-                    '${t.type}',
-                    '${t.id}',
-                    true
-                );
-
-                closeReminder();
-                "
-            >
-
-            Planned
-
-            </button>
-
-
+                <button onclick="snooze('${t.type}', '${t.id}', 1)">Snooze 1 Day</button>
+                <button onclick="snooze('${t.type}', '${t.id}', 3)">Snooze 3 Days</button>
+                ${t.type === 'Service' ? `
+                    <button onclick="setServicePlanned('${t.id}', true); closeReminder();">Plan</button>
+                    <button class="ok" onclick="setServiceDone('${t.id}', true); closeReminder();">Done</button>
+                ` : ''}
             </div>
+        </div>
+    `).join('');
 
-
-            </div>
-
-
-            `
-
-        ).join('');
-
-
-    $('reminder')
-        .classList
-        .remove(
-            'hidden'
-        );
-
+    $('reminder').classList.remove('hidden');
 }
-
 
 async function snooze(
     type,
